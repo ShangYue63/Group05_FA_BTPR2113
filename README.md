@@ -2,16 +2,7 @@
 
 ## Project Structure
 - `SourceCode/Web_System_Files/` — Native PHP + MySQL system (UI, CRUD, PHP processing)
-- `SourceCode/Laravel_App/` — Laravel 13 MVC module
 - `Database/Group05.sql` — Database script
-- `Report/` — Final system design report
-- `Presentation/` — Slides and demo video
-
-## Setup (Native PHP)
-1. Install XAMPP / Laragon
-2. Copy `SourceCode/Web_System_Files/` into `htdocs/foodpreorder/`
-3. Import `Database/Group05.sql` into phpMyAdmin (database: `food_preorder`)
-4. Visit `http://localhost/foodpreorder/`
 
 ## Test Accounts
 | Role | Email | Password |
