@@ -1,112 +1,27 @@
 <?php
-session_start();
-require '../config/db.php';
+require __DIR__ . '/../config/db.php';
 if (!isset($_SESSION['user_id'])) { header('Location: ../auth/login.php'); exit; }
-
-$msg = '';
-
+if (!isset($_SESSION['cart']) || !is_array($_SESSION['cart'])) $_SESSION['cart'] = [];
+$message = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $pickup = $_POST['pickup_time'] ?? '';
-    $quantities = $_POST['qty'] ?? [];   // item_id => qty
-
-    // 验证取货时间
-    if (empty($pickup)) {
-        $msg = '<div class="alert alert-danger">Please choose a pickup time.</div>';
-    } elseif (strtotime($pickup) < time()) {
-        $msg = '<div class="alert alert-danger">Pickup time must be in the future.</div>';
-    } else {
-        // 收集有效项
-        $lines = [];
-        $total = 0;
-        foreach ($quantities as $itemId => $qty) {
-            $qty = (int)$qty;
-            if ($qty <= 0) continue;
-            $stmt = $pdo->prepare("SELECT * FROM menu_items WHERE item_id = ? AND available = 1");
-            $stmt->execute([(int)$itemId]);
-            $item = $stmt->fetch();
-            if (!$item) continue;
-            if ($qty > $item['stock']) {
-                $msg = '<div class="alert alert-danger">Not enough stock for ' . htmlspecialchars($item['item_name']) . '.</div>';
-                break;
-            }
-            $subtotal = $qty * $item['price'];
-            $lines[] = ['item_id' => $itemId, 'qty' => $qty, 'subtotal' => $subtotal];
-            $total += $subtotal;
-        }
-
-        if ($msg === '' && empty($lines)) {
-            $msg = '<div class="alert alert-danger">Please select at least one item.</div>';
-        } elseif ($msg === '') {
-            try {
-                $pdo->beginTransaction();
-                // 写 orders
-                $stmt = $pdo->prepare("INSERT INTO orders (user_id, pickup_time, total, status) VALUES (?, ?, ?, 'pending')");
-                $stmt->execute([$_SESSION['user_id'], $pickup, $total]);
-                $orderId = $pdo->lastInsertId();
-
-                // 写 order_items + 扣库存
-                $ins = $pdo->prepare("INSERT INTO order_items (order_id, item_id, quantity, subtotal) VALUES (?, ?, ?, ?)");
-                $upd = $pdo->prepare("UPDATE menu_items SET stock = stock - ? WHERE item_id = ?");
-                foreach ($lines as $l) {
-                    $ins->execute([$orderId, $l['item_id'], $l['qty'], $l['subtotal']]);
-                    $upd->execute([$l['qty'], $l['item_id']]);
-                }
-                $pdo->commit();
-                $msg = '<div class="alert alert-success">Order #' . $orderId . ' placed! Total RM ' . number_format($total, 2) . '</div>';
-            } catch (Exception $e) {
-                $pdo->rollBack();
-                $msg = '<div class="alert alert-danger">Order failed: ' . htmlspecialchars($e->getMessage()) . '</div>';
-            }
-        }
+    verify_csrf();
+    $id = (int)($_POST['item_id'] ?? 0);
+    $qty = filter_var($_POST['quantity'] ?? 1, FILTER_VALIDATE_INT);
+    $stmt = $pdo->prepare('SELECT item_id,item_name,stock,available FROM menu_items WHERE item_id=?');
+    $stmt->execute([$id]); $item = $stmt->fetch();
+    if (!$item || !$item['available'] || (int)$item['stock'] < 1) $message = 'This item is currently unavailable.';
+    elseif ($qty === false || $qty < 1 || $qty > (int)$item['stock']) $message = 'Please enter a valid quantity within available stock.';
+    else {
+        $newQty = (int)($_SESSION['cart'][$id] ?? 0) + $qty;
+        if ($newQty > (int)$item['stock']) $message = 'Your cart quantity exceeds available stock.';
+        else { $_SESSION['cart'][$id] = $newQty; $message = $item['item_name'] . ' added to your cart.'; }
     }
 }
-
-$items = $pdo->query("SELECT * FROM menu_items WHERE available = 1 AND stock > 0 ORDER BY category, item_name")->fetchAll();
-?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pre-Order</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="bg-light">
-<nav class="navbar navbar-dark bg-dark mb-4">
-  <div class="container">
-    <a class="navbar-brand" href="../index.php">🍱 FoodPreOrder</a>
-    <a href="../auth/logout.php" class="btn btn-outline-light btn-sm">Logout</a>
-  </div>
-</nav>
-
-<div class="container">
-  <h3 class="mb-3">Place Your Pre-Order</h3>
-  <?= $msg ?>
-  <form method="POST">
-    <div class="row g-3">
-      <?php foreach ($items as $it): ?>
-      <div class="col-12 col-md-6 col-lg-4">
-        <div class="card h-100">
-          <div class="card-body">
-            <h5><?= htmlspecialchars($it['item_name']) ?></h5>
-            <p class="text-muted mb-1"><?= htmlspecialchars($it['category']) ?></p>
-            <p class="fw-bold">RM <?= number_format($it['price'], 2) ?></p>
-            <p class="small text-muted">Stock: <?= $it['stock'] ?></p>
-            <label class="form-label small">Quantity</label>
-            <input type="number" name="qty[<?= $it['item_id'] ?>]" class="form-control"
-                   min="0" max="<?= $it['stock'] ?>" value="0">
-          </div>
-        </div>
-      </div>
-      <?php endforeach; ?>
-    </div>
-
-    <div class="my-4" style="max-width:320px;">
-      <label class="form-label">Pickup Time</label>
-      <input type="datetime-local" name="pickup_time" class="form-control" required>
-    </div>
-    <button class="btn btn-primary btn-lg mb-5">Place Order</button>
-  </form>
-</div>
-</body>
-</html>
+$items = $pdo->query('SELECT item_id,item_name,price,category,stock FROM menu_items WHERE available=1 AND stock>0 ORDER BY FIELD(category,"Drinks","Rice","Western"),item_name')->fetchAll();
+$cartCount = array_sum($_SESSION['cart']);
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Menu & Order | FoodPreOrder</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><style>
+body{background:#f5f7fb}.top-hero{background:linear-gradient(120deg,#0866e8,#2787ff);color:white}.food-photo{height:175px;width:100%;object-fit:cover}.food-card{border:0;border-radius:14px;overflow:hidden;box-shadow:0 4px 18px #15294b12}.food-card .card-body{padding:16px}
+</style></head><body><nav class="navbar navbar-dark bg-dark"><div class="container"><a class="navbar-brand fw-semibold" href="../index.php">🍱 FoodPreOrder</a><div class="d-flex gap-2"><a class="btn btn-outline-light btn-sm" href="cart.php">🛒 Cart (<?= (int)$cartCount ?>)</a><a class="btn btn-outline-light btn-sm" href="my_orders.php">My Orders</a><a class="btn btn-outline-light btn-sm" href="../auth/logout.php">Logout</a></div></div></nav>
+<header class="top-hero py-4"><div class="container text-center"><h1 class="fw-bold">🛒 Place Your Pre-Order</h1><p class="mb-0">Choose your favourite food and add it to your cart.</p></div></header>
+<main class="container py-4"><?php if($message):?><div class="alert alert-info alert-dismissible fade show"><?=e($message)?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div><?php endif;?>
+<?php if(!$items):?><div class="alert alert-info">There are currently no food items available. Please check back later.</div><?php else:?><div class="row g-4"><?php foreach($items as $it):?><div class="col-12 col-sm-6 col-lg-4 col-xl-3"><article class="card food-card h-100"><img class="food-photo" src="<?=e(menu_image_url($it['item_name']))?>" alt="<?=e($it['item_name'])?>"><div class="card-body d-flex flex-column"><h5 class="fw-semibold"><?=e($it['item_name'])?></h5><p class="text-secondary mb-1"><?=e($it['category'])?></p><div class="fw-bold fs-5 mb-1">RM <?=number_format((float)$it['price'],2)?></div><small class="text-secondary mb-3">Stock: <?= (int)$it['stock'] ?></small><form method="post" class="mt-auto"><?=csrf_field()?><input type="hidden" name="item_id" value="<?=$it['item_id']?>"><div class="input-group"><input class="form-control" type="number" name="quantity" min="1" max="<?=$it['stock']?>" value="1" aria-label="Quantity"><button class="btn btn-primary">Add to Cart</button></div></form></div></article></div><?php endforeach;?></div><?php endif;?></main><script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script></body></html>

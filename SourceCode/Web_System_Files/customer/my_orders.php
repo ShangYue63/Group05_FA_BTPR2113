@@ -1,44 +1,7 @@
 <?php
-session_start();
-require '../config/db.php';
-if (!isset($_SESSION['user_id'])) { header('Location: ../auth/login.php'); exit; }
-
-$stmt = $pdo->prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY order_date DESC");
-$stmt->execute([$_SESSION['user_id']]);
-$orders = $stmt->fetchAll();
-?>
-<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My Orders</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="bg-light">
-<nav class="navbar navbar-dark bg-dark mb-4">
-  <div class="container">
-    <a class="navbar-brand" href="../index.php">🍱 FoodPreOrder</a>
-    <a href="../auth/logout.php" class="btn btn-outline-light btn-sm">Logout</a>
-  </div>
-</nav>
-<div class="container">
-  <h3>My Orders</h3>
-  <div class="table-responsive">
-  <table class="table table-bordered bg-white">
-    <thead class="table-dark"><tr><th>Order #</th><th>Date</th><th>Pickup</th><th>Status</th><th>Total</th></tr></thead>
-    <tbody>
-    <?php foreach ($orders as $o): ?>
-      <tr>
-        <td><?= $o['order_id'] ?></td>
-        <td><?= $o['order_date'] ?></td>
-        <td><?= $o['pickup_time'] ?></td>
-        <td><span class="badge bg-secondary"><?= $o['status'] ?></span></td>
-        <td>RM <?= number_format($o['total'], 2) ?></td>
-      </tr>
-    <?php endforeach; ?>
-    </tbody>
-  </table>
-  </div>
-</div>
-</body>
-</html>
+require __DIR__ . '/../config/db.php';
+if(!isset($_SESSION['user_id'])){header('Location: ../auth/login.php');exit;}
+$stmt=$pdo->prepare('SELECT order_id,order_date,pickup_time,status,total,payment_method FROM orders WHERE user_id=? ORDER BY order_date DESC');$stmt->execute([$_SESSION['user_id']]);$orders=$stmt->fetchAll();
+$itemsStmt=$pdo->prepare('SELECT item_name,quantity,subtotal FROM order_items WHERE order_id=? ORDER BY order_item_id');
+$badges=['pending'=>'warning','preparing'=>'info','ready'=>'success','completed'=>'secondary','cancelled'=>'danger'];
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Orders | FoodPreOrder</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"></head><body class="bg-light"><nav class="navbar navbar-dark bg-dark"><div class="container"><a class="navbar-brand" href="../index.php">🍱 FoodPreOrder</a><div><a class="btn btn-outline-light btn-sm" href="order.php">New Order</a><a class="btn btn-outline-light btn-sm" href="../auth/logout.php">Logout</a></div></div></nav><main class="container py-4"><h2 class="mb-3">My Orders</h2><?php if(!$orders):?><div class="card"><div class="card-body text-center py-5"><p class="text-muted">You have not placed any orders yet.</p><a class="btn btn-primary" href="order.php">Order Now</a></div></div><?php else:?><div class="table-responsive"><table class="table table-bordered table-hover bg-white align-middle"><thead class="table-dark"><tr><th>Order #</th><th>Order Date</th><th>Pickup Time</th><th>Items</th><th>Payment</th><th>Status</th><th>Total</th></tr></thead><tbody><?php foreach($orders as $o):?><tr><td>#<?=$o['order_id']?></td><td><?=e($o['order_date'])?></td><td><?=e($o['pickup_time'])?></td><td><?php $itemsStmt->execute([$o['order_id']]);foreach($itemsStmt->fetchAll() as $line):?><div><?=e($line['item_name'])?> × <?= (int)$line['quantity']?> <small class="text-muted">(RM <?=number_format((float)$line['subtotal'],2)?>)</small></div><?php endforeach;?></td><td><?=e($o['payment_method']??'Pay at counter')?></td><td><span class="badge text-bg-<?=$badges[$o['status']]??'secondary'?>"><?=e(ucfirst($o['status']))?></span></td><td class="fw-bold">RM <?=number_format((float)$o['total'],2)?></td></tr><?php endforeach;?></tbody></table></div><?php endif;?></main></body></html>
