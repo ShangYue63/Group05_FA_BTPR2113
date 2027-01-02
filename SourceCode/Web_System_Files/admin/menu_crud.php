@@ -1,136 +1,15 @@
 <?php
-session_start();
-require '../config/db.php';
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
-    header('Location: ../auth/login.php');
-    exit;
+require __DIR__ . '/../config/db.php';
+if(!isset($_SESSION['user_id'])||($_SESSION['role']??'')!=='admin'){header('Location: ../auth/login.php');exit;}
+$message='';$edit=null;
+if($_SERVER['REQUEST_METHOD']==='POST'){verify_csrf();$action=$_POST['action']??'';
+ if($action==='delete'){$id=(int)($_POST['item_id']??0);$s=$pdo->prepare('DELETE FROM menu_items WHERE item_id=?');$s->execute([$id]);$message='Menu item deleted.';}
+ elseif(in_array($action,['create','update'],true)){$id=(int)($_POST['item_id']??0);$name=trim($_POST['item_name']??'');$price=$_POST['price']??'';$category=trim($_POST['category']??'Other');$stock=$_POST['stock']??'';$available=isset($_POST['available'])?1:0;
+  if($name===''||!is_numeric($price)||(float)$price<=0||!ctype_digit((string)$stock)||$category==='')$message='Please enter a name, category, positive price and valid stock quantity.';
+  elseif($action==='create'){$s=$pdo->prepare('INSERT INTO menu_items(item_name,price,category,stock,available) VALUES(?,?,?,?,?)');$s->execute([$name,$price,$category,$stock,$available]);$message='Menu item added successfully.';}
+  else{$s=$pdo->prepare('UPDATE menu_items SET item_name=?,price=?,category=?,stock=?,available=? WHERE item_id=?');$s->execute([$name,$price,$category,$stock,$available,$id]);$message='Menu item updated successfully.';}
+ }
 }
-
-$msg = '';
-
-// CREATE
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'create') {
-    $name = trim($_POST['item_name'] ?? '');
-    $price = $_POST['price'] ?? '';
-    $category = trim($_POST['category'] ?? '');
-    $stock = $_POST['stock'] ?? 0;
-
-    if ($name === '' || !is_numeric($price) || $price <= 0 || !is_numeric($stock) || $stock < 0) {
-        $msg = '<div class="alert alert-danger">Invalid input. Name, positive price and non-negative stock required.</div>';
-    } else {
-        $stmt = $pdo->prepare("INSERT INTO menu_items (item_name, price, category, stock) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$name, $price, $category, $stock]);
-        $msg = '<div class="alert alert-success">Item created successfully.</div>';
-    }
-}
-
-// UPDATE
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update') {
-    $id = (int)$_POST['item_id'];
-    $name = trim($_POST['item_name'] ?? '');
-    $price = $_POST['price'] ?? '';
-    $category = trim($_POST['category'] ?? '');
-    $stock = $_POST['stock'] ?? 0;
-
-    if ($name === '' || !is_numeric($price) || $price <= 0 || !is_numeric($stock) || $stock < 0) {
-        $msg = '<div class="alert alert-danger">Invalid input. Update failed.</div>';
-    } else {
-        $stmt = $pdo->prepare("UPDATE menu_items SET item_name=?, price=?, category=?, stock=? WHERE item_id=?");
-        $stmt->execute([$name, $price, $category, $stock, $id]);
-        $msg = '<div class="alert alert-success">Item updated successfully.</div>';
-    }
-}
-
-// DELETE（confirm 在前端）
-if (isset($_GET['delete'])) {
-    $stmt = $pdo->prepare("DELETE FROM menu_items WHERE item_id = ?");
-    $stmt->execute([(int)$_GET['delete']]);
-    $msg = '<div class="alert alert-success">Item deleted.</div>';
-}
-
-// 取要编辑的记录
-$edit = null;
-if (isset($_GET['edit'])) {
-    $stmt = $pdo->prepare("SELECT * FROM menu_items WHERE item_id = ?");
-    $stmt->execute([(int)$_GET['edit']]);
-    $edit = $stmt->fetch();
-}
-
-// READ
-$items = $pdo->query("SELECT * FROM menu_items ORDER BY item_id DESC")->fetchAll();
-?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Menu Management</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="bg-light">
-<nav class="navbar navbar-dark bg-dark mb-4">
-  <div class="container">
-    <a class="navbar-brand" href="dashboard.php">← Dashboard</a>
-    <a href="../auth/logout.php" class="btn btn-outline-light btn-sm">Logout</a>
-  </div>
-</nav>
-
-<div class="container">
-  <h3 class="mb-3">Menu Management</h3>
-  <?= $msg ?>
-
-  <?php if ($edit): ?>
-  <!-- Edit form -->
-  <div class="card mb-4 border-warning">
-    <div class="card-body">
-      <h5>Edit Item #<?= $edit['item_id'] ?></h5>
-      <form method="POST" class="row g-2">
-        <input type="hidden" name="action" value="update">
-        <input type="hidden" name="item_id" value="<?= $edit['item_id'] ?>">
-        <div class="col-md-3"><input name="item_name" class="form-control" value="<?= htmlspecialchars($edit['item_name']) ?>" required></div>
-        <div class="col-md-2"><input name="price" type="number" step="0.01" class="form-control" value="<?= $edit['price'] ?>" required></div>
-        <div class="col-md-2"><input name="category" class="form-control" value="<?= htmlspecialchars($edit['category']) ?>"></div>
-        <div class="col-md-2"><input name="stock" type="number" class="form-control" value="<?= $edit['stock'] ?>"></div>
-        <div class="col-md-3">
-          <button class="btn btn-warning">Save Changes</button>
-          <a href="menu_crud.php" class="btn btn-secondary">Cancel</a>
-        </div>
-      </form>
-    </div>
-  </div>
-  <?php else: ?>
-  <!-- Create form -->
-  <form method="POST" class="row g-2 mb-4">
-    <input type="hidden" name="action" value="create">
-    <div class="col-md-3"><input name="item_name" class="form-control" placeholder="Item name" required></div>
-    <div class="col-md-2"><input name="price" type="number" step="0.01" class="form-control" placeholder="Price" required></div>
-    <div class="col-md-2"><input name="category" class="form-control" placeholder="Category"></div>
-    <div class="col-md-2"><input name="stock" type="number" class="form-control" placeholder="Stock"></div>
-    <div class="col-md-2"><button class="btn btn-primary w-100">Add Item</button></div>
-  </form>
-  <?php endif; ?>
-
-  <div class="table-responsive">
-  <table class="table table-bordered bg-white">
-    <thead class="table-dark"><tr><th>ID</th><th>Name</th><th>Price</th><th>Category</th><th>Stock</th><th>Action</th></tr></thead>
-    <tbody>
-    <?php foreach ($items as $it): ?>
-      <tr>
-        <td><?= $it['item_id'] ?></td>
-        <td><?= htmlspecialchars($it['item_name']) ?></td>
-        <td>RM <?= number_format($it['price'], 2) ?></td>
-        <td><?= htmlspecialchars($it['category']) ?></td>
-        <td><?= $it['stock'] ?></td>
-        <td>
-          <a class="btn btn-sm btn-warning" href="?edit=<?= $it['item_id'] ?>">Edit</a>
-          <a class="btn btn-sm btn-danger" href="?delete=<?= $it['item_id'] ?>"
-             onclick="return confirm('Delete this item?')">Delete</a>
-        </td>
-      </tr>
-    <?php endforeach; ?>
-    </tbody>
-  </table>
-  </div>
-</div>
-</body>
-</html>
+if(isset($_GET['edit'])){$s=$pdo->prepare('SELECT * FROM menu_items WHERE item_id=?');$s->execute([(int)$_GET['edit']]);$edit=$s->fetch();}
+$items=$pdo->query('SELECT * FROM menu_items ORDER BY item_id DESC')->fetchAll();
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Menu Management | FoodPreOrder</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"></head><body class="bg-light"><nav class="navbar navbar-dark bg-dark"><div class="container"><a class="navbar-brand" href="dashboard.php">← Admin Dashboard</a><a class="btn btn-outline-light btn-sm" href="../auth/logout.php">Logout</a></div></nav><main class="container py-4"><h2 class="mb-3">Menu Management</h2><?php if($message):?><div class="alert alert-info"><?=e($message)?></div><?php endif;?><div class="card mb-4"><div class="card-body"><h5><?= $edit?'Edit Menu Item #'.(int)$edit['item_id']:'Add New Menu Item'?></h5><form method="post" class="row g-3"><?=csrf_field()?><input type="hidden" name="action" value="<?=$edit?'update':'create'?>"><?php if($edit):?><input type="hidden" name="item_id" value="<?=$edit['item_id']?>"><?php endif;?><div class="col-md-3"><label class="form-label">Item Name</label><input class="form-control" name="item_name" value="<?=e($edit['item_name']??'')?>" required></div><div class="col-md-2"><label class="form-label">Price (RM)</label><input class="form-control" type="number" name="price" min="0.01" step="0.01" value="<?=e($edit['price']??'')?>" required></div><div class="col-md-2"><label class="form-label">Category</label><input class="form-control" name="category" value="<?=e($edit['category']??'')?>" required></div><div class="col-md-2"><label class="form-label">Stock</label><input class="form-control" type="number" name="stock" min="0" step="1" value="<?=e($edit['stock']??'0')?>" required></div><div class="col-md-1 d-flex align-items-end"><div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="available" id="available" <?=(!$edit||!empty($edit['available']))?'checked':''?>><label class="form-check-label" for="available">Live</label></div></div><div class="col-md-2 d-flex align-items-end gap-2"><button class="btn btn-primary">Save</button><?php if($edit):?><a class="btn btn-secondary" href="menu_crud.php">Cancel</a><?php endif;?></div></form></div></div><div class="table-responsive"><table class="table table-bordered table-hover bg-white align-middle"><thead class="table-dark"><tr><th>ID</th><th>Item</th><th>Price</th><th>Category</th><th>Stock</th><th>Available</th><th>Actions</th></tr></thead><tbody><?php if(!$items):?><tr><td colspan="7" class="text-center text-muted py-4">No menu items found. Add your first food or drink using the form above.</td></tr><?php else: foreach($items as $it):?><tr><td><?=$it['item_id']?></td><td><?=e($it['item_name'])?></td><td>RM <?=number_format((float)$it['price'],2)?></td><td><?=e($it['category'])?></td><td><?=$it['stock']?></td><td><?=$it['available']?'Yes':'No'?></td><td class="text-nowrap"><a class="btn btn-sm btn-warning" href="?edit=<?=$it['item_id']?>">Edit</a> <form method="post" class="d-inline" onsubmit="return confirm('Delete this menu item?')"><?=csrf_field()?><input type="hidden" name="action" value="delete"><input type="hidden" name="item_id" value="<?=$it['item_id']?>"><button class="btn btn-sm btn-danger">Delete</button></form></td></tr><?php endforeach; endif;?></tbody></table></div></main></body></html>

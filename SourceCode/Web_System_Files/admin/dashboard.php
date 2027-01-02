@@ -1,63 +1,18 @@
 <?php
-session_start();
-require '../config/db.php';
-if (!isset($_SESSION['user_id'])) { header('Location: ../auth/login.php'); exit; }
-
-$menuCount  = $pdo->query("SELECT COUNT(*) FROM menu_items")->fetchColumn();
-$orderCount = $pdo->query("SELECT COUNT(*) FROM orders")->fetchColumn();
-$userCount  = $pdo->query("SELECT COUNT(*) FROM users")->fetchColumn();
-$pending    = $pdo->query("SELECT COUNT(*) FROM orders WHERE status='pending'")->fetchColumn();
-?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dashboard</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-<body class="bg-light">
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-  <div class="container-fluid">
-    <a class="navbar-brand" href="dashboard.php">FoodPreOrder Admin</a>
-    <button class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#nav">
-      <span class="navbar-toggler-icon"></span>
-    </button>
-    <div class="collapse navbar-collapse" id="nav">
-      <ul class="navbar-nav me-auto">
-        <li class="nav-item"><a class="nav-link active" href="dashboard.php">Dashboard</a></li>
-        <li class="nav-item"><a class="nav-link" href="menu_crud.php">Menu Management</a></li>
-        <li class="nav-item"><a class="nav-link" href="#">Orders</a></li>
-        <li class="nav-item"><a class="nav-link" href="../customer/my_orders.php">My Orders</a></li>
-      </ul>
-      <span class="navbar-text text-white me-3">Hi, <?= htmlspecialchars($_SESSION['name']) ?></span>
-      <a href="../auth/logout.php" class="btn btn-outline-light btn-sm">Logout</a>
-    </div>
-  </div>
-</nav>
-
-<div class="container py-4">
-  <h3 class="mb-4">Overview</h3>
-  <div class="row g-3">
-    <div class="col-6 col-md-3">
-      <div class="card text-bg-primary"><div class="card-body">
-        <h6>Menu Items</h6><h2><?= $menuCount ?></h2></div></div>
-    </div>
-    <div class="col-6 col-md-3">
-      <div class="card text-bg-success"><div class="card-body">
-        <h6>Total Orders</h6><h2><?= $orderCount ?></h2></div></div>
-    </div>
-    <div class="col-6 col-md-3">
-      <div class="card text-bg-warning"><div class="card-body">
-        <h6>Pending</h6><h2><?= $pending ?></h2></div></div>
-    </div>
-    <div class="col-6 col-md-3">
-      <div class="card text-bg-secondary"><div class="card-body">
-        <h6>Users</h6><h2><?= $userCount ?></h2></div></div>
-    </div>
-  </div>
-</div>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+require __DIR__ . '/../config/db.php';
+if(!isset($_SESSION['user_id'])||($_SESSION['role']??'')!=='admin'){header('Location: ../auth/login.php');exit;}
+$notice='';
+if($_SERVER['REQUEST_METHOD']==='POST'){verify_csrf();$id=(int)($_POST['order_id']??0);$status=$_POST['status']??'';$allowed=['pending','preparing','ready','completed','cancelled'];if($id>0&&in_array($status,$allowed,true)){$s=$pdo->prepare('UPDATE orders SET status=? WHERE order_id=?');$s->execute([$status,$id]);$notice='Order status updated successfully.';}else{$notice='Invalid order status.';}}
+$menuCount=(int)$pdo->query('SELECT COUNT(*) FROM menu_items')->fetchColumn();
+$orderCount=(int)$pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn();
+$userCount=(int)$pdo->query("SELECT COUNT(*) FROM users WHERE role='customer'")->fetchColumn();
+$pending=(int)$pdo->query("SELECT COUNT(*) FROM orders WHERE status='pending'")->fetchColumn();
+$revenue=(float)$pdo->query("SELECT COALESCE(SUM(total),0) FROM orders WHERE status IN ('preparing','ready','completed')")->fetchColumn();
+$orders=$pdo->query('SELECT o.order_id,o.order_date,o.pickup_time,o.total,o.status,o.payment_method,u.name,u.email FROM orders o JOIN users u ON u.user_id=o.user_id ORDER BY o.order_date DESC LIMIT 100')->fetchAll();
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin Dashboard | FoodPreOrder</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><style>body{background:#f4f6fa}.sidebar{background:#17212d;min-height:calc(100vh - 56px)}.sidebar a{color:#d9e1ea;text-decoration:none;display:block;padding:12px 15px;border-radius:8px}.sidebar a:hover,.sidebar a.active{background:#0d6efd;color:white}.stat{border:0;border-radius:14px;box-shadow:0 4px 16px #14233a0d}.stat-icon{font-size:1.7rem}</style></head><body>
+<nav class="navbar navbar-dark bg-dark"><div class="container-fluid px-4"><a class="navbar-brand fw-semibold" href="dashboard.php">🍴 FoodPreOrder Admin</a><div class="d-flex align-items-center gap-3 text-white"><span>Admin: <?=e($_SESSION['name']??'Admin')?></span><a class="btn btn-outline-light btn-sm" href="../auth/logout.php">Logout</a></div></div></nav>
+<div class="container-fluid"><div class="row"><aside class="col-md-2 sidebar p-3"><a class="active" href="dashboard.php">▦ &nbsp; Dashboard</a><a href="menu_crud.php">☷ &nbsp; Manage Menu</a><a href="orders.php">▤ &nbsp; Manage Orders</a><a href="../index.php">⌂ &nbsp; View Website</a></aside><main class="col-md-10 p-4"><div class="d-flex justify-content-between align-items-center mb-4"><div><h2 class="fw-bold mb-1">Admin Dashboard</h2><p class="text-secondary mb-0">Overview of your FoodPreOrder system.</p></div><a href="menu_crud.php" class="btn btn-primary">＋ Add New Menu Item</a></div>
+<?php if($notice):?><div class="alert alert-info"><?=e($notice)?></div><?php endif;?>
+<div class="row g-3 mb-4"><div class="col-6 col-xl-3"><div class="card stat"><div class="card-body"><div class="text-secondary">Total Menu Items</div><div class="d-flex justify-content-between align-items-center"><div class="display-6 fw-bold"><?=$menuCount?></div><span class="stat-icon text-primary">🍴</span></div></div></div></div><div class="col-6 col-xl-3"><div class="card stat"><div class="card-body"><div class="text-secondary">Total Orders</div><div class="d-flex justify-content-between align-items-center"><div class="display-6 fw-bold"><?=$orderCount?></div><span class="stat-icon text-success">🛒</span></div></div></div></div><div class="col-6 col-xl-3"><div class="card stat"><div class="card-body"><div class="text-secondary">Total Customers</div><div class="d-flex justify-content-between align-items-center"><div class="display-6 fw-bold"><?=$userCount?></div><span class="stat-icon text-warning">👥</span></div></div></div></div><div class="col-6 col-xl-3"><div class="card stat"><div class="card-body"><div class="text-secondary">Recorded Revenue</div><div class="fs-3 fw-bold">RM <?=number_format($revenue,2)?></div><small class="text-secondary"><?=$pending?> pending orders</small></div></div></div></div>
+<div class="card stat"><div class="card-body"><div class="d-flex justify-content-between align-items-center mb-3"><h4 id="orders" class="mb-0">Recent Orders</h4><div class="d-flex align-items-center gap-2"><span class="badge text-bg-warning"><?=$pending?> Pending</span><a class="btn btn-sm btn-primary" href="orders.php">Manage All Orders</a></div></div><div class="table-responsive"><table class="table table-hover align-middle"><thead class="table-light"><tr><th>Order</th><th>Customer</th><th>Date</th><th>Pickup</th><th>Payment</th><th>Total</th><th>Status</th><th>Update</th></tr></thead><tbody>
+<?php if(!$orders):?><tr><td colspan="8" class="text-center text-secondary py-5">No orders yet. Customer orders will appear here.</td></tr><?php else:foreach($orders as $o):?><tr><td class="fw-semibold">ORD-<?=str_pad((string)$o['order_id'],3,'0',STR_PAD_LEFT)?></td><td><?=e($o['name'])?><div class="small text-secondary"><?=e($o['email'])?></div></td><td><?=e($o['order_date'])?></td><td><?=e($o['pickup_time'])?></td><td><?=e($o['payment_method']??'Pay at counter')?></td><td class="fw-semibold">RM <?=number_format((float)$o['total'],2)?></td><td><span class="badge text-bg-<?=['pending'=>'warning','preparing'=>'info','ready'=>'success','completed'=>'secondary','cancelled'=>'danger'][$o['status']]??'secondary'?>"><?=e(ucfirst($o['status']))?></span></td><td><form method="post" class="d-flex gap-1"><?=csrf_field()?><input type="hidden" name="order_id" value="<?=$o['order_id']?>"><select class="form-select form-select-sm" name="status"><?php foreach(['pending','preparing','ready','completed','cancelled'] as $st):?><option value="<?=$st?>" <?=$st===$o['status']?'selected':''?>><?=ucfirst($st)?></option><?php endforeach;?></select><button class="btn btn-sm btn-outline-primary">Save</button></form></td></tr><?php endforeach;endif;?></tbody></table></div></div></div></main></div></div></body></html>
